@@ -130,6 +130,18 @@ for p in src.rglob('*.anim'):
                     y=float(val.get('y',0))*scale*(-1 if prop=='position' else 1)
                     values.append((float(k.get('time',0)),f'Vector2({x}, {y})'))
                 if values: tracks.append((curve.get('path',''),prop,values))
+        for curve in a.get('m_RotationCurves') or []:
+            values=[]
+            for k in (curve.get('curve') or {}).get('m_Curve') or []:
+                v=k.get('value') or {}
+                if not isinstance(v,dict): continue
+                x,y,z,w=[float(v.get(n,1 if n=='w' else 0)) for n in ('x','y','z','w')]
+                angle=-math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))
+                values.append((float(k.get('time',0)),str(angle)))
+            if values: tracks.append((curve.get('path',''),'rotation',values))
+        for curve in a.get('m_EulerCurves') or []:
+            values=[(float(k.get('time',0)),str(-math.radians(float(k['value'].get('z',0))))) for k in (curve.get('curve') or {}).get('m_Curve') or [] if isinstance(k.get('value'),dict)]
+            if values: tracks.append((curve.get('path',''),'rotation',values))
         lines=['[gd_resource type="Animation" format=3]','','[resource]','resource_name = '+q(a.get('m_Name',p.stem))]
         duration=max([t for _,_,vs in tracks for t,_ in vs]+[.001])
         lines.append('length = '+str(duration))
@@ -141,3 +153,12 @@ for p in src.rglob('*.anim'):
         anim_report.append({'source':str(p.relative_to(src)),'tracks':len(tracks)})
 (dst/'animation-conversion-report.json').write_text(json.dumps(anim_report,indent=2))
 print('Animation clips with supported tracks:',sum(bool(a['tracks']) for a in anim_report),'/',len(anim_report))
+
+# Set a deterministic startup scene for the initial rendering test.
+intro=dst/'scenes/Scenes/intro.unity.tscn'
+if intro.exists():
+    project=dst/'project.godot'
+    config=project.read_text()
+    config=config.replace('[application]\n','[application]\nrun/main_scene="res://scenes/Scenes/intro.unity.tscn"\n')
+    config+='\n[display]\nwindow/size/viewport_width=1280\nwindow/size/viewport_height=720\nwindow/stretch/mode="canvas_items"\n'
+    project.write_text(config)
