@@ -46,7 +46,9 @@ jobs:
           (dst/'conversion-report.json').write_text(json.dumps(counts,indent=2))
           print(counts)
           PY
+      - name: Package data
+        run: python3 -m zipfile -c MyJLC-Godot-Data.zip GodotData
       - uses: actions/upload-artifact@v4
         with:
           name: MyJLC-Godot-Data
-          path: GodotData
+          path: MyJLC-Godot-Data.zip
