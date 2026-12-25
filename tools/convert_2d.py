@@ -142,6 +142,21 @@ for p in src.rglob('*.anim'):
         for curve in a.get('m_EulerCurves') or []:
             values=[(float(k.get('time',0)),str(-math.radians(float(k['value'].get('z',0))))) for k in (curve.get('curve') or {}).get('m_Curve') or [] if isinstance(k.get('value'),dict)]
             if values: tracks.append((curve.get('path',''),'rotation',values))
+        # Scalar color/visibility curves; preserve individual channels.
+        for curve in a.get('m_FloatCurves') or []:
+            attr=curve.get('attribute','')
+            mapping={'m_Color.r':'modulate:r','m_Color.g':'modulate:g','m_Color.b':'modulate:b','m_Color.a':'modulate:a','m_IsActive':'visible','m_Enabled':'visible'}
+            prop=mapping.get(attr)
+            if not prop: continue
+            path=curve.get('path','')
+            if attr.startswith('m_Color.') and int(curve.get('classID',0))==212:
+                path=(path+'/' if path else '')+'Sprite'
+            values=[]
+            for k in (curve.get('curve') or {}).get('m_Curve') or []:
+                v=k.get('value')
+                if not isinstance(v,(int,float)): continue
+                values.append((float(k.get('time',0)),str(bool(v)).lower() if prop=='visible' else str(float(v))))
+            if values: tracks.append((path,prop,values))
         lines=['[gd_resource type="Animation" format=3]','','[resource]','resource_name = '+q(a.get('m_Name',p.stem))]
         duration=max([t for _,_,vs in tracks for t,_ in vs]+[.001])
         lines.append('length = '+str(duration))
