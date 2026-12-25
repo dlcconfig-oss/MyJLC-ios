@@ -1,0 +1,91 @@
+name: Validate Godot 2D project
+on:
+  workflow_dispatch:
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Unity project
+        run: |
+          mkdir restored
+          for i in $(seq -w 1 11); do unzip -o "MyJLC_$i.zip" -d restored; done
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile
+          root=pathlib.Path('restored')
+          parts=sorted(root.rglob('MyJLC_upload.part.*'))
+          assert len(parts)==11
+          with open('joined.zip','wb') as out:
+              for p in parts:
+                  with p.open('rb') as f: shutil.copyfileobj(f,out)
+          with zipfile.ZipFile('joined.zip') as z:
+              assert z.testzip() is None
+              z.extractall(root)
+          PY
+      - name: Stage Godot-compatible assets
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, json
+          root=pathlib.Path('restored')
+          projects=list(root.rglob('ProjectSettings/ProjectVersion.txt'))
+          assert len(projects)==1
+          src=projects[0].parent.parent/'Assets'
+          dst=pathlib.Path('GodotData')
+          dst.mkdir()
+          supported={'.png','.jpg','.jpeg','.webp','.svg','.tga','.bmp','.dds','.exr','.hdr','.wav','.ogg','.mp3','.fbx','.obj','.gltf','.glb','.ttf','.otf'}
+          counts={}
+          for p in src.rglob('*'):
+              if not p.is_file(): continue
+              ext=p.suffix.lower()
+              if ext not in supported: continue
+              target=dst/'assets'/p.relative_to(src)
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,target)
+              counts[ext]=counts.get(ext,0)+1
+          (dst/'project.godot').write_text('config_version=5\n[application]\nconfig/name="MyJLC Data"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
+          (dst/'conversion-report.json').write_text(json.dumps(counts,indent=2))
+          print(counts)
+          PY
+      - name: Convert Unity YAML scenes
+        run: |
+          python3 -m pip install pyyaml pillow
+          python3 tools/convert_2d.py
+      - name: Install Godot
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o godot.zip
+          unzip -o godot.zip
+          chmod +x Godot_v4.4.1-stable_linux.x86_64
+      - name: Import project
+        run: |
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path GodotData --editor --import > godot-import.log 2>&1 || { tail -100 godot-import.log; exit 1; }
+          tail -30 godot-import.log
+      - name: Validate generated scenes
+        run: |
+          cat > GodotData/validate.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              var failures = 0
+              var files = scan("res://scenes")
+              for path in files:
+                  if not ResourceLoader.load(path, "PackedScene"):
+                      failures += 1
+              print("Scenes checked: ", files.size(), "; failures: ", failures)
+              quit(1 if failures > 0 or files.is_empty() else 0)
+          func scan(path: String) -> Array[String]:
+              var result: Array[String] = []
+              for folder in DirAccess.get_directories_at(path):
+                  result.append_array(scan(path.path_join(folder)))
+              for file in DirAccess.get_files_at(path):
+                  if file.ends_with(".tscn"):
+                      result.append(path.path_join(file))
+              return result
+          EOF
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path GodotData --script validate.gd
+      - name: Package data
+        run: |
+          rm -rf GodotData/.godot
+          python3 -m zipfile -c MyJLC-Godot-2D.zip GodotData
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyJLC-Godot-2D
+          path: MyJLC-Godot-2D.zip
