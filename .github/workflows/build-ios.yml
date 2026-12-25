@@ -1,0 +1,51 @@
+name: Build iOS
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore project
+        shell: bash
+        run: |
+          mkdir restored
+          for f in MyJLC_*.zip; do unzip -o "$f" -d restored; done
+          python3 - <<'PY'
+          import pathlib,zipfile
+          root=pathlib.Path('restored')
+          parts=sorted(p for p in root.rglob('*') if p.is_file() and '.part' in p.name)
+          if parts:
+              with open('joined.zip','wb') as out:
+                  for p in parts:
+                      with p.open('rb') as f:
+                          import shutil
+                          shutil.copyfileobj(f,out)
+              with zipfile.ZipFile('joined.zip') as z: z.extractall(root)
+          projects=list(root.rglob('ProjectSettings/ProjectVersion.txt'))
+          if len(projects)!=1: raise SystemExit('Expected exactly one Unity project')
+          import shutil
+          shutil.move(str(projects[0].parent.parent),'UnityProject')
+          PY
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: UnityProject
+          unityVersion: auto
+          targetPlatform: iOS
+          allowDirtyBuild: true
+      - name: Archive unsigned IPA
+        run: |
+          proj=$(find build -name Unity-iPhone.xcodeproj -print -quit)
+          test -n "$proj"
+          xcodebuild -project "$proj" -scheme Unity-iPhone -configuration Release -sdk iphoneos -archivePath "$PWD/Game.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          mkdir Payload
+          cp -R Game.xcarchive/Products/Applications/*.app Payload/
+          zip -qr MyJLC-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyJLC-unsigned
+          path: MyJLC-unsigned.ipa
