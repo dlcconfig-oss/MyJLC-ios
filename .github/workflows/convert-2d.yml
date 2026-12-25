@@ -49,6 +49,17 @@ jobs:
       - name: Convert Unity YAML scenes
         run: |
           python3 -m pip install pyyaml
+          python3 - <<'PY'
+          import pathlib, collections
+          root=next(pathlib.Path('restored').rglob('ProjectSettings/ProjectVersion.txt')).parent.parent
+          files=[p for p in (root/'Assets').rglob('*') if p.is_file()]
+          print('EXTENSIONS:',collections.Counter(p.suffix for p in files))
+          for ext in ['.unity','.prefab','.asset','.json','.anim','.meta']:
+              matches=[p for p in files if p.suffix==ext]
+              print(ext,len(matches))
+              for p in matches[:3]:
+                  print(p.relative_to(root),p.stat().st_size,repr(p.read_bytes()[:350]))
+          PY
           python3 tools/convert_2d.py
       - name: Package data
         run: python3 -m zipfile -c MyJLC-Godot-2D.zip GodotData
