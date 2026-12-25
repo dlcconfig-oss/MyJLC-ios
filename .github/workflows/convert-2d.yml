@@ -1,0 +1,58 @@
+name: Convert 2D scenes to Godot
+on:
+  workflow_dispatch:
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Unity project
+        run: |
+          mkdir restored
+          for i in $(seq -w 1 11); do unzip -o "MyJLC_$i.zip" -d restored; done
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile
+          root=pathlib.Path('restored')
+          parts=sorted(root.rglob('MyJLC_upload.part.*'))
+          assert len(parts)==11
+          with open('joined.zip','wb') as out:
+              for p in parts:
+                  with p.open('rb') as f: shutil.copyfileobj(f,out)
+          with zipfile.ZipFile('joined.zip') as z:
+              assert z.testzip() is None
+              z.extractall(root)
+          PY
+      - name: Stage Godot-compatible assets
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, json
+          root=pathlib.Path('restored')
+          projects=list(root.rglob('ProjectSettings/ProjectVersion.txt'))
+          assert len(projects)==1
+          src=projects[0].parent.parent/'Assets'
+          dst=pathlib.Path('GodotData')
+          dst.mkdir()
+          supported={'.png','.jpg','.jpeg','.webp','.svg','.tga','.bmp','.dds','.exr','.hdr','.wav','.ogg','.mp3','.fbx','.obj','.gltf','.glb','.ttf','.otf'}
+          counts={}
+          for p in src.rglob('*'):
+              if not p.is_file(): continue
+              ext=p.suffix.lower()
+              if ext not in supported: continue
+              target=dst/'assets'/p.relative_to(src)
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,target)
+              counts[ext]=counts.get(ext,0)+1
+          (dst/'project.godot').write_text('config_version=5\n[application]\nconfig/name="MyJLC Data"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
+          (dst/'conversion-report.json').write_text(json.dumps(counts,indent=2))
+          print(counts)
+          PY
+      - name: Convert Unity YAML scenes
+        run: |
+          python3 -m pip install pyyaml
+          python3 tools/convert_2d.py
+      - name: Package data
+        run: python3 -m zipfile -c MyJLC-Godot-2D.zip GodotData
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyJLC-Godot-2D
+          path: MyJLC-Godot-2D.zip
