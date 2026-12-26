@@ -81,6 +81,14 @@ jobs:
           }.items():
               if re.search(pattern,s,re.I): print(label)
           print("Log lines:",len(s.splitlines()))
+          import os
+          for line in s.splitlines():
+              if re.match(r"^\s*(?:Error:|Caused by:|error:|fatal:|[0-9]+:)",line,re.I):
+                  line=line.replace(os.environ.get("PROJECT_ROOT","<none>"),"<PROJECT>")
+                  if re.search(r"Assets[/\\\\]|\.(?:cs|png|asset|unity|prefab)\b",line,re.I):
+                      print("[Project-specific diagnostic withheld]")
+                  else:
+                      print(line[:500])
           PY
             exit 1
           }
