@@ -26,6 +26,7 @@ jobs:
         run: |
           git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ShayperCool/unbound.git "$RUNNER_TEMP/unbound-src"
           cd "$RUNNER_TEMP/unbound-src"
+          UNBOUND_ACCEPT_UNITY_DOWNLOAD=1 cargo run --release --locked -p unbound-project --bin fetch-unity-reference -- 6000.0
           cargo build --release --locked
       - name: Check iOS target
         run: |
