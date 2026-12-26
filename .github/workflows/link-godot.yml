@@ -46,14 +46,14 @@ jobs:
               dst=root/'logic'/p.relative_to('logic')
               dst.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dst)
-          (root/'Game.csproj').write_text('<Project Sdk="Godot.NET.Sdk/4.4.1"><PropertyGroup><TargetFramework>net8.0</TargetFramework><EnableDynamicLoading>true</EnableDynamicLoading></PropertyGroup></Project>')
+          (root/'Game.csproj').write_text('<Project Sdk="Godot.NET.Sdk/4.4.1"><PropertyGroup><TargetFramework>net8.0</TargetFramework><EnableDynamicLoading>true</EnableDynamicLoading><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup></Project>')
           PY
           cp mapping/link_2d.gd "$root/"
           cp mapping/scripts_manifest_2d.json "$root/"
           echo "PROJECT_ROOT=$root" >> "$GITHUB_ENV"
       - name: Compile CSharp
         run: |
-          dotnet build "$PROJECT_ROOT/Game.csproj" > compile.log 2>&1 || { python3 -c 'import re,collections; s=open("compile.log").read(); print(collections.Counter(re.findall(r"\b(?:CS|MSB|NU|NETSDK)\d{4}\b",s)))'; exit 1; }
+          dotnet build "$PROJECT_ROOT/Game.csproj" > compile.log 2>&1 || { python3 -c 'import re,collections; s=open("compile.log").read(); print(collections.Counter(re.findall(r"\b(?:CS|MSB|NU|NETSDK)\d{4}\b",s))); print(collections.Counter(re.findall(r"error (?:CS0246|CS0234):[^\n]*?\x27(UnityEngine(?:\.[A-Za-z0-9_]+)*|Godot(?:\.[A-Za-z0-9_]+)*|System(?:\.[A-Za-z0-9_]+)*)\x27",s)))'; exit 1; }
       - name: Install Godot Mono
         run: |
           curl -fL https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_mono_linux_x86_64.zip -o godot.zip
