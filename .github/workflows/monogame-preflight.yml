@@ -1,0 +1,33 @@
+name: MonoGame iOS preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Install iOS workload
+        run: dotnet workload install ios
+      - name: Check toolchain
+        run: |
+          dotnet --version
+          xcodebuild -version
+          dotnet workload list
+      - name: Build actual runtime if present
+        shell: bash
+        run: |
+          if [ ! -f Runtime/Game.iOS.csproj ]; then
+            echo "::error::Runtime/Game.iOS.csproj missing; conversion not completed."
+            exit 1
+          fi
+          dotnet build Runtime/Game.iOS.csproj -c Release -f net9.0-ios -p:RuntimeIdentifier=ios-arm64 -p:BuildIpa=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOS-build
+          path: Runtime/bin/Release/**/*.ipa
+          if-no-files-found: error
