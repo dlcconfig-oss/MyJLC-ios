@@ -1,0 +1,34 @@
+name: CS2GD self-test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'cs2gd/**'
+      - '.github/workflows/test-cs2gd.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cs2gd
+      - name: Install Godot 4.4.1
+        run: |
+          curl --fail --location --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/Godot_v4.4.1-stable_linux.x86_64" "$RUNNER_TEMP/bin/godot"
+          chmod +x "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Run unit and runtime tests
+        run: python3 -m unittest discover -s cs2gd/tests -v
+      - name: Translate and validate standalone example
+        run: python3 cs2gd/convert.py cs2gd/examples translated-example --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CS2GD-example
+          path: translated-example/
+          if-no-files-found: error
