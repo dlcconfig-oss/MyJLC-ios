@@ -1,0 +1,22 @@
+name: Test Godot runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: runtime_core
+      - name: Install Godot
+        run: |
+          curl --fail --location --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o godot.zip
+          unzip godot.zip
+          chmod +x Godot_v4.4.1-stable_linux.x86_64
+      - name: Import and test
+        run: |
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path runtime_core --editor --import
+          ./Godot_v4.4.1-stable_linux.x86_64 --headless --path runtime_core --script tests/smoke.gd
