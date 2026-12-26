@@ -63,7 +63,27 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/output"
           unbound build ios --help
-          unbound build ios -p "$PROJECT_ROOT" --device --ipa --release --deployment-target 15.0 --out "$RUNNER_TEMP/output/Game.ipa" > "$RUNNER_TEMP/build-private.log" 2>&1 || { echo "::error::Unbound export failed; detailed game logs withheld for privacy."; exit 1; }
+          unbound build ios -p "$PROJECT_ROOT" --device --ipa --release --deployment-target 15.0 --out "$RUNNER_TEMP/output/Game.ipa" > "$RUNNER_TEMP/build-private.log" 2>&1 || {
+            python3 - "$RUNNER_TEMP/build-private.log" <<'PY'
+          import sys,re,collections
+          s=open(sys.argv[1],errors="replace").read()
+          print("Compiler error codes:", dict(collections.Counter(re.findall(r"\b(?:CS|MSB|NETSDK|UNBOUND)\d{3,5}\b",s))))
+          for label, pattern in {
+              "Missing playback engine": r"playback.?engine.{0,100}(?:missing|not found|not installed)|(?:missing|not found).{0,100}playback.?engine",
+              "Signing failure": r"requires a development team|no signing certificate|no provisioning profile|code signing is required",
+              "Missing Unity references": r"no Unity .{0,50}reference assemblies found",
+              "NativeAOT failure": r"NativeAOT.{0,100}(?:failed|error)|(?:failed|error).{0,100}NativeAOT",
+              "Package resolution failure": r"(?:package resolution|resolve packages|resolve package).{0,100}(?:failed|error)|failed to resolve package",
+              "Xcode build failure": r"BUILD FAILED|xcodebuild.{0,100}(?:failed|exit code)",
+              "Network failure": r"HTTP (?:403|404|429|500|503)|connection timed out|failed to download",
+              "Missing SDK": r"SDK.{0,100}(?:not found|not installed)|NETSDK1147",
+              "Rust build failure": r"failed to run custom build command|could not compile",
+          }.items():
+              if re.search(pattern,s,re.I): print(label)
+          print("Log lines:",len(s.splitlines()))
+          PY
+            exit 1
+          }
       - name: Verify IPA
         run: |
           test -f "$RUNNER_TEMP/output/Game.ipa"
