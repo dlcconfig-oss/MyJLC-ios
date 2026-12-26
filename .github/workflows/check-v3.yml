@@ -1,0 +1,44 @@
+name: V3 isolated CSharp compile
+on:
+  push:
+    branches: [v3-isolated-compile]
+    paths: ['.github/workflows/check-v3.yml', 'isolated-v3/**']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /isolated-v3/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compile masked fragments in isolation
+        working-directory: isolated-v3
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess, sys, collections, json, hashlib
+          text = Path('ShapeChecks.cs').read_text()
+          total = len(re.findall(r' Test[0-9A-F]{8}\(', text))
+          assert total == 816
+          p = subprocess.run(['dotnet','build','ShapeChecks.csproj','-c','Release','-v:q','--nologo'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          print('Fragments checked:', total)
+          print('Build exit code:', p.returncode)
+          print('Diagnostics:',sorted(set(re.findall(r'\b(?:CS|MSB|NETSDK|NU)\d+\b',p.stdout))))
+          print('Error line numbers:',sorted(set(re.findall(r'ShapeChecks.cs\((\d+),',p.stdout)))[:40])
+          if p.returncode: sys.exit(p.returncode)
+          dll=Path('bin/Release/net8.0/ShapeChecks.dll')
+          assert dll.read_bytes()[:2] == b'MZ'
+          print('Check assembly bytes:',dll.stat().st_size)
+          print('Source SHA256:',hashlib.sha256(text.encode()).hexdigest())
+          print('Compile only. No game code executed. No IPA.')
+          PY
