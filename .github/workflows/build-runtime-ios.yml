@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ios"
-          "$GODOT" --headless --path runtime_core --export-release iOS "$RUNNER_TEMP/ios/RuntimeV1.ipa" | tee godot-export.log
+          "$GODOT" --headless --path runtime_core --verbose --export-release iOS "$RUNNER_TEMP/ios/RuntimeV1.ipa" 2>&1 | tee godot-export.log
           test -d "$RUNNER_TEMP/ios/RuntimeV1.xcodeproj"
       - name: Build unsigned arm64 app
         shell: bash
