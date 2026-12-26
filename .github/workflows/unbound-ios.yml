@@ -1,0 +1,39 @@
+name: Unbound iOS toolchain
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install upstream Unbound runtime
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ShayperCool/unbound/main/install.sh -o /tmp/unbound-install.sh
+          sh /tmp/unbound-install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Verify runtime and export CLI
+        run: |
+          unbound --version
+          unbound --help
+          xcodebuild -version
+          unbound build --help
+      - name: Compile upstream source
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ShayperCool/unbound.git "$RUNNER_TEMP/unbound-src"
+          cd "$RUNNER_TEMP/unbound-src"
+          cargo build --release --locked
+      - name: Check iOS target
+        run: |
+          rustup target add aarch64-apple-ios
+          xcrun --sdk iphoneos --show-sdk-path
+          cd "$RUNNER_TEMP/unbound-src"
+          cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/unbound-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unbound-build-metadata
+          path: ${{ runner.temp }}/unbound-metadata.json
