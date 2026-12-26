@@ -27,7 +27,32 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          roots = [p.parent.parent for p in Path.cwd().rglob("ProjectVersion.txt") if p.parent.name == "ProjectSettings" and (p.parent.parent / "Assets").is_dir()]
+          import zipfile, shutil, re
+          base = Path(os.environ["RUNNER_TEMP"]) / "unity-project"
+          base.mkdir(exist_ok=True)
+          if not any(p.parent.name == "ProjectSettings" for p in Path.cwd().rglob("ProjectVersion.txt")):
+              parts = {}
+              for z in Path.cwd().rglob("*.zip"):
+                  with zipfile.ZipFile(z) as a:
+                      names = [n for n in a.namelist() if not n.endswith("/")]
+                      if len(names) == 1 and re.search(r"\.\d{2,3}$", names[0]):
+                          parts[int(names[0].rsplit(".",1)[1])] = (z,names[0])
+              if parts:
+                  if sorted(parts) != list(range(min(parts),max(parts)+1)):
+                      raise SystemExit("Missing archive parts")
+                  joined = base / "joined.zip"
+                  with joined.open("wb") as out:
+                      for _,(z,n) in sorted(parts.items()):
+                          with zipfile.ZipFile(z) as a, a.open(n) as src:
+                              shutil.copyfileobj(src,out)
+                  with zipfile.ZipFile(joined) as a:
+                      a.extractall(base)
+              else:
+                  for z in Path.cwd().rglob("*.zip"):
+                      with zipfile.ZipFile(z) as a:
+                          if any(n.endswith("ProjectSettings/ProjectVersion.txt") for n in a.namelist()):
+                              a.extractall(base)
+          roots = [p.parent.parent for p in list(Path.cwd().rglob("ProjectVersion.txt")) + list(base.rglob("ProjectVersion.txt")) if p.parent.name == "ProjectSettings" and (p.parent.parent / "Assets").is_dir()]
           if len(roots) != 1:
               raise SystemExit(f"Expected one extracted Unity project, found {len(roots)}")
           with open(os.environ["GITHUB_ENV"], "a") as f:
