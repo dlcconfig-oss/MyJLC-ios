@@ -1,0 +1,100 @@
+name: Build Runtime V1 IPA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-runtime-ios.yml'
+permissions:
+  contents: read
+concurrency:
+  group: runtime-ios
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: runtime_core
+      - name: Prepare Godot 4.4.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 "$BASE/Godot_v4.4.1-stable_macos.universal.zip" -o godot.zip
+          ditto -x -k godot.zip "$RUNNER_TEMP/godot"
+          GODOT="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          chmod +x "$GODOT"
+          "$GODOT" --version
+          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
+          curl -fL --retry 3 "$BASE/Godot_v4.4.1-stable_export_templates.tpz" -o templates.tpz
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/4.4.1.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          unzip -j -o templates.tpz templates/ios.zip -d "$TEMPLATE_DIR"
+          test -s "$TEMPLATE_DIR/ios.zip"
+          rm -f templates.tpz godot.zip
+          xcodebuild -version
+      - name: Import and test runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT" --headless --path runtime_core --editor --import
+          "$GODOT" --headless --path runtime_core --script tests/smoke.gd | tee runtime-test.log
+          grep -F 'Runtime smoke test: PASS (0 errors)' runtime-test.log
+      - name: Export Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ios"
+          "$GODOT" --headless --path runtime_core --export-release iOS "$RUNNER_TEMP/ios/RuntimeV1.ipa" | tee godot-export.log
+          test -d "$RUNNER_TEMP/ios/RuntimeV1.xcodeproj"
+      - name: Build unsigned arm64 app
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJ="$RUNNER_TEMP/ios/RuntimeV1.xcodeproj"
+          xcodebuild -project "$PROJ" -list -json > xcode-targets.json
+          SCHEME=$(python3 -c 'import json; p=json.load(open("xcode-targets.json"))["project"]; s=p.get("schemes",[]); print("RuntimeV1" if "RuntimeV1" in s else s[0])')
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build 2>&1 | tee xcode-build.log
+      - name: Verify and package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRODUCTS="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos"
+          APP=$(find "$PRODUCTS" -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$APP"
+          EXE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          test -f "$APP/$EXE"
+          lipo -verify_arch arm64 "$APP/$EXE"
+          file "$APP/$EXE"
+          find "$APP" -type f -name '*.pck' | grep -q .
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$APP" "$RUNNER_TEMP/package/Payload/$(basename "$APP")"
+          (cd "$RUNNER_TEMP/package" && zip -qry "$GITHUB_WORKSPACE/RuntimeV1-unsigned.ipa" Payload)
+          unzip -tq RuntimeV1-unsigned.ipa
+          shasum -a 256 RuntimeV1-unsigned.ipa
+          ls -lh RuntimeV1-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RuntimeV1-unsigned
+          path: RuntimeV1-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RuntimeV1-build-logs
+          path: |
+            runtime-test.log
+            godot-export.log
+            xcode-build.log
+            xcode-targets.json
+          if-no-files-found: ignore
+          retention-days: 7
