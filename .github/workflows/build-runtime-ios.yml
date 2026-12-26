@@ -71,9 +71,10 @@ jobs:
           test -n "$APP"
           EXE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
           test -f "$APP/$EXE"
-          lipo -verify_arch arm64 "$APP/$EXE"
+          lipo "$APP/$EXE" -verify_arch arm64
           file "$APP/$EXE"
-          find "$APP" -type f -name '*.pck' | grep -q .
+          PCK=$(find "$APP" -type f -name '*.pck' -print -quit)
+          test -n "$PCK" && test -s "$PCK"
           mkdir -p "$RUNNER_TEMP/package/Payload"
           ditto "$APP" "$RUNNER_TEMP/package/Payload/$(basename "$APP")"
           (cd "$RUNNER_TEMP/package" && zip -qry "$GITHUB_WORKSPACE/RuntimeV1-unsigned.ipa" Payload)
