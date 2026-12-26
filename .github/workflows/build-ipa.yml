@@ -21,6 +21,14 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/ShayperCool/unbound/main/install.sh -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Prepare native iOS workspace
+        run: |
+          git clone --depth 1 --branch v6.0.7 --recurse-submodules --shallow-submodules https://github.com/ShayperCool/unbound.git "$RUNNER_TEMP/unbound-src"
+          test -f "$RUNNER_TEMP/unbound-src/crates/unbound-ios/Cargo.toml"
+          echo "UNBOUND_REPO_ROOT=$RUNNER_TEMP/unbound-src" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/unbound-src"
+          rustup target add aarch64-apple-ios
+          cargo run --release --locked -p unbound-project --bin fetch-unity-reference -- 6000.0
       - name: Find Unity project
         shell: bash
         run: |
