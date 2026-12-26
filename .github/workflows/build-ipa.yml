@@ -23,7 +23,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Prepare native iOS workspace
         run: |
-          git clone --depth 1 --branch v6.0.7 --recurse-submodules --shallow-submodules https://github.com/ShayperCool/unbound.git "$RUNNER_TEMP/unbound-src"
+          git clone --depth 1 --branch main --recurse-submodules --shallow-submodules https://github.com/ShayperCool/unbound.git "$RUNNER_TEMP/unbound-src"
           test -f "$RUNNER_TEMP/unbound-src/crates/unbound-ios/Cargo.toml"
           echo "UNBOUND_REPO_ROOT=$RUNNER_TEMP/unbound-src" >> "$GITHUB_ENV"
           cd "$RUNNER_TEMP/unbound-src"
