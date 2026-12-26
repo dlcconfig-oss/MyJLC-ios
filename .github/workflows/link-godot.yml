@@ -1,0 +1,84 @@
+name: Link Godot 2D and validate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mapping-2d
+          repository: dlcconfig-oss/Lcpp-khoi-phuc
+          run-id: 51921754655
+          github-token: ${{ secrets.RECOVERY_TOKEN }}
+          path: mapping
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-converted-logic
+          repository: dlcconfig-oss/Lcpp-khoi-phuc
+          run-id: 51916398792
+          github-token: ${{ secrets.RECOVERY_TOKEN }}
+          path: logic
+      - uses: actions/download-artifact@v4
+        with:
+          repository: dlcconfig-oss/MyJLC-ios
+          run-id: 51816527440
+          name: MyJLC-Godot-2D
+          github-token: ${{ github.token }}
+          path: assets
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Prepare Godot project
+        run: |
+          unzip -q assets/MyJLC-Godot-2D.zip -d project
+          p=$(find project -name project.godot | head -1)
+          test -n "$p"
+          root=$(dirname "$p")
+          mkdir -p "$root/logic"
+          python3 - "$root" <<'PY'
+          import pathlib,sys,shutil
+          root=pathlib.Path(sys.argv[1])
+          for p in pathlib.Path('logic').rglob('*.cs'):
+              dst=root/'logic'/p.relative_to('logic')
+              dst.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,dst)
+          (root/'Game.csproj').write_text('<Project Sdk="Godot.NET.Sdk/4.4.1"><PropertyGroup><TargetFramework>net8.0</TargetFramework><EnableDynamicLoading>true</EnableDynamicLoading></PropertyGroup></Project>')
+          PY
+          cp mapping/link_2d.gd "$root/"
+          cp mapping/scripts_manifest_2d.json "$root/"
+          echo "PROJECT_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Compile CSharp
+        run: |
+          dotnet build "$PROJECT_ROOT/Game.csproj" > compile.log 2>&1
+      - name: Install Godot Mono
+        run: |
+          curl -fL https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_mono_linux_x86_64.zip -o godot.zip
+          unzip -q godot.zip -d engine
+          g=$(find engine -type f -name 'Godot_v4.4.1-stable_mono_linux.x86_64' | head -1)
+          test -n "$g"
+          chmod +x "$g"
+          echo "GODOT=$PWD/$g" >> "$GITHUB_ENV"
+      - name: Link scenes
+        run: |
+          "$GODOT" --headless --path "$PROJECT_ROOT" --editor --import > import.log 2>&1
+          cd "$PROJECT_ROOT"
+          find scenes -name '*.tscn' -print0 | while IFS= read -r -d '' scene; do
+            "$GODOT" --headless --path . --script link_2d.gd -- scripts_manifest_2d.json "res://$scene" >> ../link.log 2>&1 || true
+          done
+          test -n "$(find . -name '*_linked.tscn' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linked-godot-project
+          path: project
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-diagnostics
+          path: |
+            compile.log
+            import.log
+            project/link.log
