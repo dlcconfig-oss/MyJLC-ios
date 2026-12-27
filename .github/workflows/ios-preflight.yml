@@ -103,6 +103,23 @@ jobs:
           s=open(sys.argv[1],errors="replace").read()
           print("Runtime exit code:",sys.argv[2])
           print("Log lines:",len(s.splitlines()))
+          allowed={"startup","init","initialize","initialization","project","load","loading","loaded","scene","scenes","asset","assets","assembly","assemblies","managed","scripts","script","compile","compilation","runtime","player","engine","render","renderer","graphics","frame","frames","update","awake","start","shutdown","total","prepare","resolve","packages","import","bootstrap","native","headless","elapsed","duration","ms","seconds","stage","begin","end","done","complete","build","cache","domain","camera","loop","tick","ticks","physics","audio","window","surface","device","pipeline","material","shader","texture","deserialize","instantiate","success","failed","count","time","gameobjects","components","objects","world","scripting","reference","references"}
+          for i,line in enumerate((l for l in s.splitlines() if "[UNBOUND_STAGE]" in l),1):
+              tail=line.split("[UNBOUND_STAGE]",1)[1]
+              tokens=re.findall(r"[A-Za-z]+|[0-9]+(?:\\.[0-9]+)?",tail)
+              safe=[t.lower() if t.lower() in allowed else t if re.fullmatch(r"[0-9]+(?:\\.[0-9]+)?",t) else "[redacted]" for t in tokens]
+              print("Stage",i,":"," ".join(safe[:40]))
+          for label,pattern in {
+              "Managed assembly evidence":r"assembly|assemblies|managed|\\.dll",
+              "Lifecycle evidence":r"\\bAwake\\b|\\bStart\\b|\\bUpdate\\b|lifecycle",
+              "Frame evidence":r"\\bframes?\\b|\\bticks?\\b",
+              "Camera evidence":r"camera",
+              "Scene evidence":r"\\bscenes?\\b",
+              "Headless evidence":r"headless",
+              "Compilation evidence":r"compil|Roslyn",
+              "Shutdown evidence":r"shutdown|exit|finished"
+          }.items():
+              print(label+":",len(re.findall(pattern,s,re.I)))
           print("Diagnostic codes:",dict(collections.Counter(re.findall(r"\b(?:CS|MSB|NETSDK|UNBOUND)\d{3,5}\b",s))))
           for label,pattern in {
               "CLI argument errors":r"unexpected argument|unrecognized option|invalid value",
