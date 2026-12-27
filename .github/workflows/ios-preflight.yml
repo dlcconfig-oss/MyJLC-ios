@@ -1,0 +1,83 @@
+name: iOS scene preflight (Ubuntu)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Find Unity project
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import zipfile, shutil, re
+          base = Path(os.environ["RUNNER_TEMP"]) / "unity-project"
+          base.mkdir(exist_ok=True)
+          if not any(p.parent.name == "ProjectSettings" for p in Path.cwd().rglob("ProjectVersion.txt")):
+              parts = {}
+              for z in Path.cwd().rglob("*.zip"):
+                  with zipfile.ZipFile(z) as a:
+                      names = [n for n in a.namelist() if not n.endswith("/")]
+                      if len(names) == 1 and re.search(r"\.\d{2,3}$", names[0]):
+                          number = int(names[0].rsplit(".",1)[1])
+                          if number in parts: raise SystemExit("Duplicate fragment")
+                          parts[number] = (z,names[0])
+              if parts:
+                  if sorted(parts) != list(range(1,12)):
+                      raise SystemExit("Missing archive parts")
+                  joined = base / "joined.zip"
+                  with joined.open("wb") as out:
+                      for _,(z,n) in sorted(parts.items()):
+                          with zipfile.ZipFile(z) as a, a.open(n) as src:
+                              shutil.copyfileobj(src,out)
+                  with zipfile.ZipFile(joined) as a:
+                      if a.testzip() is not None: raise SystemExit("ZIP CRC failed")
+                      a.extractall(base)
+              else:
+                  for z in Path.cwd().rglob("*.zip"):
+                      with zipfile.ZipFile(z) as a:
+                          if any(n.endswith("ProjectSettings/ProjectVersion.txt") for n in a.namelist()):
+                              a.extractall(base)
+          roots = [p.parent.parent for p in list(Path.cwd().rglob("ProjectVersion.txt")) + list(base.rglob("ProjectVersion.txt")) if p.parent.name == "ProjectSettings" and (p.parent.parent / "Assets").is_dir()]
+          if len(roots) != 1:
+              raise SystemExit(f"Expected one extracted Unity project, found {len(roots)}")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"PROJECT_ROOT={roots[0]}\n")
+          PY
+      - name: Private scene structure audit
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          root=Path(os.environ["PROJECT_ROOT"])
+          settings=root/"ProjectSettings/EditorBuildSettings.asset"
+          s=settings.read_text(errors="replace") if settings.is_file() else ""
+          entries=re.findall(r"(?m)^\s*- enabled:\s*(\d+)\s*\n\s*path:\s*([^\n]+)",s)
+          enabled=[p.strip().strip('"').strip("'") for e,p in entries if e=="1"]
+          print("Build settings present:",settings.is_file())
+          print("Scene files:",sum(1 for _ in (root/"Assets").rglob("*.unity")))
+          print("Build scene entries:",len(entries))
+          print("Enabled scenes:",len(enabled))
+          print("Enabled scenes missing:",sum(not (root/p).is_file() for p in enabled))
+          print("Startup scene exists:",bool(enabled and (root/enabled[0]).is_file()))
+          if enabled and (root/enabled[0]).is_file():
+              data=(root/enabled[0]).read_bytes()
+              print("Startup scene bytes:",len(data))
+              print("Startup YAML camera records:",len(re.findall(rb"(?m)^--- !u!20 &",data)))
+              print("Startup YAML GameObject records:",len(re.findall(rb"(?m)^--- !u!1 &",data)))
+          missing=0
+          for p in enabled:
+              meta=root/(p+".meta")
+              if not meta.is_file(): missing+=1
+          print("Enabled scene metadata missing:",missing)
+          if not enabled or missing or any(not (root/p).is_file() for p in enabled):
+              raise SystemExit("Scene preflight failed")
+          PY
