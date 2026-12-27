@@ -6,7 +6,7 @@ permissions:
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,3 +81,40 @@ jobs:
           if not enabled or missing or any(not (root/p).is_file() for p in enabled):
               raise SystemExit("Scene preflight failed")
           PY
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Unbound
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ShayperCool/unbound/main/install.sh -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Runtime smoke test (private diagnostics)
+        env:
+          UNBOUND_ACCEPT_UNITY_DOWNLOAD: '1'
+          UNBOUND_STAGE_PROFILE: '1'
+        shell: bash
+        run: |
+          set +e
+          timeout 900 unbound run -p "$PROJECT_ROOT" --player --headless 300 > "$RUNNER_TEMP/runtime-private.log" 2>&1
+          status=$?
+          python3 - "$RUNNER_TEMP/runtime-private.log" "$status" <<'PY'
+          import sys,re,collections
+          s=open(sys.argv[1],errors="replace").read()
+          print("Runtime exit code:",sys.argv[2])
+          print("Log lines:",len(s.splitlines()))
+          print("Diagnostic codes:",dict(collections.Counter(re.findall(r"\b(?:CS|MSB|NETSDK|UNBOUND)\d{3,5}\b",s))))
+          for label,pattern in {
+              "CLI argument errors":r"unexpected argument|unrecognized option|invalid value",
+              "Exceptions":r"\b\w*Exception\b",
+              "Missing references":r"missing reference|not found|could not load",
+              "Unsupported":r"unsupported|not implemented",
+              "Scene loading":r"load(?:ing|ed)? scene|scene load",
+              "Script initialization":r"Awake|Start\(\)|initializ(?:e|ing|ation)",
+              "Graphics errors":r"(?:shader|graphics|render|vulkan|metal).{0,80}(?:error|fail|unsupported)",
+              "Stage markers":r"\[UNBOUND_STAGE\]",
+              "Errors":r"\berror\b"
+          }.items():
+              print(label+":",len(re.findall(pattern,s,re.I)))
+          PY
+          exit "$status"
