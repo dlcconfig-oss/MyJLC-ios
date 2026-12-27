@@ -30,8 +30,8 @@ jobs:
                           if number in parts: raise SystemExit("Duplicate fragment")
                           parts[number] = (z,names[0])
               if parts:
-                  if sorted(parts) != list(range(1,12)):
-                      raise SystemExit("Missing archive parts")
+                  if sorted(parts) != list(range(0,11)):
+                      raise SystemExit(f"Missing archive parts: {sorted(set(range(11))-set(parts))}; found {sorted(parts)}")
                   joined = base / "joined.zip"
                   with joined.open("wb") as out:
                       for _,(z,n) in sorted(parts.items()):
