@@ -6,7 +6,7 @@ permissions:
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,15 +106,15 @@ jobs:
           allowed={"startup","init","initialize","initialization","project","load","loading","loaded","scene","scenes","asset","assets","assembly","assemblies","managed","scripts","script","compile","compilation","runtime","player","engine","render","renderer","graphics","frame","frames","update","awake","start","shutdown","total","prepare","resolve","packages","import","bootstrap","native","headless","elapsed","duration","ms","seconds","stage","begin","end","done","complete","build","cache","domain","camera","loop","tick","ticks","physics","audio","window","surface","device","pipeline","material","shader","texture","deserialize","instantiate","success","failed","count","time","gameobjects","components","objects","world","scripting","reference","references"}
           for i,line in enumerate((l for l in s.splitlines() if "[UNBOUND_STAGE]" in l),1):
               tail=line.split("[UNBOUND_STAGE]",1)[1]
-              tokens=re.findall(r"[A-Za-z]+|[0-9]+(?:\\.[0-9]+)?",tail)
-              safe=[t.lower() if t.lower() in allowed else t if re.fullmatch(r"[0-9]+(?:\\.[0-9]+)?",t) else "[redacted]" for t in tokens]
+              tokens=re.findall(r"[A-Za-z]+|[0-9]+(?:\.[0-9]+)?",tail)
+              safe=[t.lower() if t.lower() in allowed else t if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?",t) else "[redacted]" for t in tokens]
               print("Stage",i,":"," ".join(safe[:40]))
           for label,pattern in {
-              "Managed assembly evidence":r"assembly|assemblies|managed|\\.dll",
-              "Lifecycle evidence":r"\\bAwake\\b|\\bStart\\b|\\bUpdate\\b|lifecycle",
-              "Frame evidence":r"\\bframes?\\b|\\bticks?\\b",
+              "Managed assembly evidence":r"assembly|assemblies|managed|\.dll",
+              "Lifecycle evidence":r"\bAwake\b|\bStart\b|\bUpdate\b|lifecycle",
+              "Frame evidence":r"\bframes?\b|\bticks?\b",
               "Camera evidence":r"camera",
-              "Scene evidence":r"\\bscenes?\\b",
+              "Scene evidence":r"\bscenes?\b",
               "Headless evidence":r"headless",
               "Compilation evidence":r"compil|Roslyn",
               "Shutdown evidence":r"shutdown|exit|finished"
@@ -135,3 +135,55 @@ jobs:
               print(label+":",len(re.findall(pattern,s,re.I)))
           PY
           exit "$status"
+      - name: Private script GUID audit
+        run: |
+          python3 - <<'PY'
+          import os,re,collections
+          from pathlib import Path
+          root=Path(os.environ["PROJECT_ROOT"])
+          index=collections.defaultdict(list)
+          for p in root.rglob("*.meta"):
+              m=re.search(rb"(?m)^guid:\s*([a-fA-F0-9]{32})",p.read_bytes())
+              if m:index[m[1].lower()].append(p)
+          for scene in (root/"Assets").rglob("*.unity"):
+              data=scene.read_bytes()
+              refs=re.findall(rb"m_Script:\s*\{[^}\n]*guid:\s*([a-fA-F0-9]{32})",data)
+              print("Scene audit: MonoBehaviour records",len(re.findall(rb"(?m)^--- !u!114 &",data)))
+              print("Script references:",len(refs),"Resolved local:",sum(g.lower() in index for g in refs),"Not resolved locally:",sum(g.lower() not in index for g in refs))
+              print("Duplicate referenced GUIDs:",sum(len(index[g.lower()])>1 for g in refs))
+          print("CSharp source count:",sum(1 for _ in (root/"Assets").rglob("*.cs")))
+          print("Managed DLL count:",sum(1 for _ in (root/"Assets").rglob("*.dll")))
+          PY
+      - name: Graphical runtime test (private)
+        if: always()
+        env:
+          UNBOUND_ACCEPT_UNITY_DOWNLOAD: '1'
+          UNBOUND_STAGE_PROFILE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri x11-utils imagemagick
+          xvfb-run -a -s '-screen 0 1280x720x24' bash -c '
+            unbound run -p "$PROJECT_ROOT" --player > "$RUNNER_TEMP/graphics-private.log" 2>&1 &
+            pid=$!
+            for i in $(seq 1 120); do
+              kill -0 "$pid" 2>/dev/null || break
+              if xwininfo -root -tree 2>/dev/null | grep -qE "[0-9]+x[0-9]+\\+"; then
+                import -window root -resize 128x72! -format "%k" info: 2>/dev/null > "$RUNNER_TEMP/pixel-count" || true
+                if [ -s "$RUNNER_TEMP/pixel-count" ]; then
+                  echo "Display distinct colors: $(cat "$RUNNER_TEMP/pixel-count")"
+                fi
+              fi
+              sleep 5
+            done
+            if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" || true; echo "Graphical test reached time limit"; else wait "$pid"; echo "Graphical exit: $?"; fi
+          '
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"graphics-private.log"
+          s=p.read_text(errors="replace") if p.exists() else ""
+          print("Graphical log lines:",len(s.splitlines()))
+          for label,pat in {"Graphics errors":r"(?:graphics|render|shader|vulkan|surface).{0,100}(?:error|fail|unsupported)","Exceptions":r"\b\w*Exception\b","Frame markers":r"\[UNBOUND_STAGE\].*frame","CLI errors":r"unexpected argument|unrecognized option","Scene markers":r"\[UNBOUND_STAGE\].*scene"}.items():
+              print(label+":",len(re.findall(pat,s,re.I)))
+          PY
